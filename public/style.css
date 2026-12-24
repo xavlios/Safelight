@@ -1,0 +1,106 @@
+@font-face { font-family: Schibsted; src: url(font.woff2) format('woff2'); font-weight: 400 900; font-display: swap; }
+
+:root {
+  --room: #74140b;
+  --room-deep: #4d0b05;
+  --lamp: #ffc48a;
+  --paper: #eceef0;
+  --sheet: #ffffff;
+  --ink: #1f2226;
+  --soft: #5b626b;
+  --edge: #cdd2d7;
+  --row: 230px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #24272b; --sheet: #30343a; --ink: #eef0f2; --soft: #a9b1ba; --edge: #474d55; }
+}
+@media (max-width: 640px) { :root { --row: 112px; } }
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+body { font: 400 1rem/1.45 Schibsted, system-ui, sans-serif; background: var(--paper); color: var(--ink); min-height: 100dvh; }
+button, #download {
+  font: inherit; font-weight: 650; border: 0; border-radius: 6px; padding: 0 1.1rem; min-height: 44px; cursor: pointer;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; transition: transform 110ms ease-out;
+}
+button:active, #download:active { transform: scale(.97); }
+:focus-visible { outline: 3px solid var(--focus, #c6402f); outline-offset: 2px; }
+
+/* The red room: what you see until you're let in */
+#login {
+  --focus: var(--lamp);
+  position: fixed; inset: 0; z-index: 2; overflow: auto; display: grid; align-items: center;
+  padding: max(2rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+  background: radial-gradient(120vmax 90vmax at 78% -20%, #c9321c 0%, var(--room) 48%, var(--room-deep) 100%);
+  color: var(--lamp);
+}
+#login.leaving { animation: lights-on 520ms ease-out forwards; pointer-events: none; }
+@keyframes lights-on { 30% { filter: brightness(1.7); opacity: 1; } to { filter: brightness(3); opacity: 0; } }
+#login form { display: grid; width: min(100%, 21rem); margin-inline: auto; }
+#login h1 { font-size: clamp(3.2rem, 15vw, 4.4rem); font-weight: 800; letter-spacing: -.045em; line-height: 1; margin: 0 0 2.2rem -.05em; }
+#login label { font-weight: 550; margin-bottom: .35rem; }
+#login input:not([type=checkbox]) {
+  font: inherit; font-size: 1.2rem; color: #fff1e0; background: rgb(40 4 1 / .45); border: 1px solid rgb(255 196 138 / .55); border-radius: 6px;
+  min-height: 52px; padding: 0 .9rem; margin-bottom: 1.2rem; width: 100%;
+}
+#pin { letter-spacing: .25em; }
+#login .check { display: flex; align-items: center; gap: .6rem; min-height: 44px; margin: 0; cursor: pointer; }
+#login .check input { width: 20px; height: 20px; accent-color: var(--lamp); }
+#login-error { min-height: 1.45em; margin: .4rem 0; color: #fff; font-weight: 600; }
+#login button { background: var(--lamp); color: var(--room-deep); min-height: 52px; font-size: 1.1rem; }
+
+/* Lights on: neutral surroundings so the pictures carry the color */
+#gallery { padding: 0 max(1.25rem, env(safe-area-inset-right)) calc(7rem + env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left)); }
+#gallery header {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: .9rem; background: var(--paper);
+  padding: calc(.7rem + env(safe-area-inset-top)) 0 .7rem;
+}
+#gallery h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -.035em; }
+#count { color: var(--soft); margin-right: auto; }
+#add { background: var(--room); color: #fff; }
+.quiet { background: transparent; color: inherit; border: 1px solid var(--edge); }
+#months h2 { font-size: 1.15rem; font-weight: 700; letter-spacing: -.015em; margin: 1.4rem 0 .6rem; }
+.sheet { display: flex; flex-wrap: wrap; gap: 4px; }
+.sheet::after { content: ''; flex: 1000 0 0; }
+.sheet button { height: var(--row); min-width: 0; min-height: 0; max-width: 100%; padding: 0; border-radius: 2px; background: var(--edge); overflow: hidden; }
+.sheet img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#empty { max-width: 24rem; margin-top: 18dvh; font-size: 1.25rem; }
+#load-error:not(:empty) { padding: 1rem 0; }
+#gallery.dropping { outline: 4px solid var(--room); outline-offset: -4px; min-height: 100dvh; }
+#uploads {
+  position: fixed; left: 50%; translate: -50% 0; bottom: calc(1rem + env(safe-area-inset-bottom)); width: min(26rem, calc(100% - 2rem)); display: grid; gap: .6rem;
+  background: var(--sheet); border: 1px solid var(--edge); border-radius: 10px; padding: 1rem; box-shadow: 0 8px 30px rgb(0 0 0 / .22);
+}
+#uploads progress { width: 100%; accent-color: #c6402f; }
+#uploads ul { padding: 0; list-style: none; max-height: 9rem; overflow: auto; overflow-wrap: anywhere; font-size: .925rem; }
+
+#viewer { --focus: #fff; border: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #17191c; color: #f2f3f4; overflow: hidden; }
+#viewer[open] { display: grid; grid-template-rows: 1fr auto; }
+#stage { min-height: 0; display: grid; place-items: center; touch-action: pinch-zoom; padding-top: env(safe-area-inset-top); }
+#picture { width: 100%; height: 100%; min-height: 0; object-fit: contain; -webkit-user-drag: none; }
+.bar { display: flex; align-items: center; gap: .5rem; padding: .6rem max(.75rem, env(safe-area-inset-right)) calc(.6rem + env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left)); }
+.bar button, #download { background: #343940; color: inherit; text-decoration: none; display: grid; place-items: center; }
+#caption { flex: 1; min-width: 0; text-align: center; color: #c3c9cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step { position: absolute; top: 50%; translate: 0 -50%; font-size: 2rem; width: 52px; height: 72px; padding: 0; background: rgb(23 25 28 / .6); color: inherit; }
+#prev { left: .75rem; }
+#next { right: .75rem; }
+.step:disabled { visibility: hidden; }
+@media (max-width: 640px) {
+  .step { display: none; }
+  .bar { flex-wrap: wrap; justify-content: space-between; }
+  #caption { flex-basis: 100%; order: -1; }
+  /* Thumb reach: the main action sits at the bottom on phones */
+  #add { position: fixed; right: max(1rem, env(safe-area-inset-right)); bottom: calc(1rem + env(safe-area-inset-bottom)); min-height: 54px; padding: 0 1.4rem; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
+  #gallery { padding-inline: 4px; }
+  #gallery header, #months h2, #empty, #load-error { padding-inline: .75rem; }
+  #uploads { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .sheet button:hover img { filter: brightness(1.08); }
+  .quiet:hover { background: var(--sheet); }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation-duration: 1ms !important; }
+}

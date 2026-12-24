@@ -1,0 +1,17 @@
+[Unit]
+Description=Safelight image library
+After=network.target
+
+[Service]
+User=safelight
+WorkingDirectory=/opt/safelight
+ExecStart=/opt/safelight/node --disable-warning=ExperimentalWarning server.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/safelight
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Safelight</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#74140b">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-title" content="Safelight">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main id="login" hidden>
+    <form id="login-form">
+      <h1>Safelight</h1>
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
+      <label for="pin">PIN</label>
+      <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" enterkeyhint="go" required>
+      <label class="check"><input name="remember" type="checkbox" checked> Remember me for 14 days</label>
+      <p id="login-error" role="alert"></p>
+      <button>Unlock</button>
+    </form>
+  </main>
+
+  <div id="gallery" hidden>
+    <header>
+      <h1>Safelight</h1>
+      <p id="count"></p>
+      <button id="logout" class="quiet">Sign out</button>
+      <button id="add">Add images</button>
+      <input id="files" type="file" multiple hidden accept="image/*,.heic,.heif">
+    </header>
+    <main id="months"></main>
+    <p id="empty" hidden>No images yet. Add some from this device, drop them on the page, or paste a screenshot.</p>
+    <p id="load-error" role="alert"></p>
+    <div id="sentinel"></div>
+    <section id="uploads" aria-label="Uploads" hidden>
+      <p id="upload-status" role="status"></p>
+      <progress id="upload-progress"></progress>
+      <ul id="upload-errors"></ul>
+      <button id="upload-close" class="quiet" hidden>Close</button>
+    </section>
+  </div>
+
+  <dialog id="viewer" aria-label="Image viewer">
+    <div id="stage"><img id="picture" alt=""></div>
+    <div class="bar">
+      <button id="close">Close</button>
+      <p id="caption"></p>
+      <a id="download" download>Download</a>
+      <button id="delete">Delete</button>
+    </div>
+    <button id="prev" class="step" aria-label="Previous image">‹</button>
+    <button id="next" class="step" aria-label="Next image">›</button>
+  </dialog>
+</body>
+</html>
