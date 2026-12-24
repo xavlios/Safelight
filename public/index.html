@@ -30,15 +30,42 @@
   <div id="gallery" hidden>
     <header>
       <h1>Safelight</h1>
-      <p id="count"></p>
+      <nav aria-label="Library">
+        <a href="#/">Photos</a>
+        <a href="#/albums">Albums</a>
+      </nav>
       <button id="logout" class="quiet">Sign out</button>
       <button id="add">Add images</button>
       <input id="files" type="file" multiple hidden accept="image/*,.heic,.heif">
     </header>
-    <main id="months"></main>
-    <p id="empty" hidden>No images yet. Add some from this device, drop them on the page, or paste a screenshot.</p>
+    <div id="toolbar">
+      <div id="title">
+        <h2 id="heading"></h2>
+        <p id="count"></p>
+      </div>
+      <button id="album-new" class="quiet">New album</button>
+      <button id="album-rename" class="quiet">Rename</button>
+      <button id="album-delete" class="quiet">Delete album</button>
+      <label id="sort-label">Sort <select id="sort"></select></label>
+      <label id="group-label">Group <select id="group">
+        <option value="day">By day</option>
+        <option value="month">By month</option>
+        <option value="year">By year</option>
+        <option value="none">No groups</option>
+      </select></label>
+      <button id="select" class="quiet">Select</button>
+    </div>
+    <main id="content"></main>
+    <p id="empty" hidden></p>
     <p id="load-error" role="alert"></p>
     <div id="sentinel"></div>
+    <div id="selection" role="toolbar" aria-label="Selected images" hidden>
+      <p id="selected" role="status"></p>
+      <button id="selection-add">Add to album</button>
+      <button id="selection-remove" class="quiet">Remove from album</button>
+      <button id="selection-delete" class="quiet">Delete</button>
+      <button id="selection-cancel" class="quiet">Cancel</button>
+    </div>
     <section id="uploads" aria-label="Uploads" hidden>
       <p id="upload-status" role="status"></p>
       <progress id="upload-progress"></progress>
@@ -52,11 +79,33 @@
     <div class="bar">
       <button id="close">Close</button>
       <p id="caption"></p>
+      <button id="to-album">Album</button>
       <a id="download" download>Download</a>
       <button id="delete">Delete</button>
     </div>
     <button id="prev" class="step" aria-label="Previous image">‹</button>
     <button id="next" class="step" aria-label="Next image">›</button>
+  </dialog>
+
+  <dialog id="picker" class="panel" aria-labelledby="picker-title">
+    <h2 id="picker-title" tabindex="-1" autofocus>Add to album</h2>
+    <ul id="picker-list"></ul>
+    <form id="picker-new">
+      <label for="picker-name">New album</label>
+      <div><input id="picker-name" maxlength="100" autocomplete="off" enterkeyhint="done" required><button>Create</button></div>
+    </form>
+    <p id="picker-error" role="alert"></p>
+    <button id="picker-close" class="quiet">Cancel</button>
+  </dialog>
+
+  <dialog id="namer" class="panel" aria-labelledby="namer-title">
+    <h2 id="namer-title"></h2>
+    <form id="namer-form">
+      <label for="namer-name">Name</label>
+      <input id="namer-name" maxlength="100" autocomplete="off" enterkeyhint="done" required>
+      <p id="namer-error" role="alert"></p>
+      <div class="actions"><button type="button" id="namer-close" class="quiet">Cancel</button><button id="namer-save"></button></div>
+    </form>
   </dialog>
 </body>
 </html>

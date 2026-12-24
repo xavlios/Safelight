@@ -12,7 +12,7 @@ Download the latest build from the Releases page. Node is included, so there's n
 
 The first start asks for your username and PIN (6 to 12 digits). Then open http://localhost:4870 on that machine to check it works.
 
-**Updating:** stop Safelight, then unpack the new version over the old folder. Your images and login are in `data`, which isn't part of the download, so they stay.
+**Updating:** stop Safelight, then unpack the new version over the old folder. Your images and login are in `data`, which isn't part of the download, so they stay. Copy the `data` folder first: a newer version may upgrade it, and an older Safelight can't use it afterwards.
 
 ## 2. Reach it from anywhere
 
@@ -63,6 +63,14 @@ sudo systemctl enable --now safelight
 ```
 
 Tailscale inside an unprivileged Proxmox container needs `/dev/net/tun` passed through; a VM doesn't.
+
+## Albums and sorting
+
+- **Make an album:** Albums, New album. Or select images in Photos and choose Add to album.
+- **Select images:** press Select, or touch and hold an image on a phone. On a computer, Ctrl-click also starts selecting and Shift-click picks everything in between. Select group picks a whole day, month or year.
+- **Add straight to an album:** open it, then add images as usual.
+- An image can be in several albums and is stored once. Removing it from an album, or deleting the album, keeps the image. Deleting the image removes it everywhere.
+- **Sort** by date taken, date added, name or file size, and group dates by day, month or year. Each device remembers its own choice.
 
 ## Good to know
 

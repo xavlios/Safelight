@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { join, resolve } from 'node:path';
 
@@ -30,7 +30,36 @@ export function openStore(dataDir) {
     );
     CREATE INDEX IF NOT EXISTS images_order ON images (taken DESC, id DESC);
   `);
+  if (db.prepare('PRAGMA user_version').get().user_version < 1) addAlbums(db, dataDir);
   return db;
+}
+
+// Version 1: albums, and the date each image was added.
+function addAlbums(db, dataDir) {
+  db.exec("BEGIN IMMEDIATE; ALTER TABLE images ADD COLUMN added TEXT NOT NULL DEFAULT ''");
+  try {
+    const update = db.prepare('UPDATE images SET added = ? WHERE id = ?');
+    for (const { id, ext, taken } of db.prepare('SELECT id, ext, taken FROM images').all()) {
+      // The stored file was last written when it was uploaded.
+      const stored = statSync(join(dataDir, 'originals', `${id}.${ext}`), { throwIfNoEntry: false });
+      update.run(stored ? stored.mtime.toISOString() : `${taken}.000Z`, id);
+    }
+    db.exec(`
+      CREATE TABLE albums (id TEXT PRIMARY KEY, name TEXT NOT NULL, created TEXT NOT NULL);
+      CREATE TABLE album_images (
+        album_id TEXT NOT NULL REFERENCES albums (id) ON DELETE CASCADE,
+        image_id TEXT NOT NULL REFERENCES images (id) ON DELETE CASCADE,
+        added TEXT NOT NULL,
+        PRIMARY KEY (album_id, image_id)
+      );
+      CREATE INDEX album_images_image ON album_images (image_id);
+      PRAGMA user_version = 1;
+      COMMIT;
+    `);
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 export const clearTemp = (dataDir) => {

@@ -13,6 +13,7 @@ const DAY = 24 * 60 * MINUTE;
 const REMEMBER = 14 * DAY;
 const COOKIE = '__Host-safelight';
 const PAGE = 100;
+const SORTS = { taken: 'i.taken', added: 'i.added', name: 'i.name COLLATE NOCASE', size: 'i.bytes' };
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const httpError = (status, message) => Object.assign(new Error(message), { status, expose: true });
 
@@ -54,6 +55,26 @@ function cleanName(raw) {
   let name = '';
   try { name = decodeURIComponent(raw ?? ''); } catch { /* unreadable name: use the fallback */ }
   return name.replace(/[\p{C}/\\:*?"<>|]/gu, '_').slice(-150).trim() || 'image';
+}
+
+function albumName(body) {
+  const name = typeof body?.name === 'string' ? body.name.replace(/\p{C}/gu, '').trim() : '';
+  if (!name || name.length > 100) throw httpError(400, 'Album names need 1 to 100 characters.');
+  return name;
+}
+
+function imageIds(body) {
+  const ids = body?.ids ?? [];
+  if (!Array.isArray(ids) || ids.length > 10_000 || ids.some((id) => typeof id !== 'string')) throw httpError(400, 'That list of images can\'t be read.');
+  return ids;
+}
+
+function readCursor(raw) {
+  try {
+    const cursor = JSON.parse(Buffer.from(raw, 'base64url'));
+    if (cursor.length === 2 && cursor.every((part) => ['string', 'number'].includes(typeof part))) return cursor;
+  } catch { /* fall through */ }
+  throw httpError(400, 'Reload the page and try again.');
 }
 
 export function createApp({ dataDir, maxBytes }) {
@@ -152,15 +173,77 @@ export function createApp({ dataDir, maxBytes }) {
   });
 
   api.get('/images', (req, res) => {
-    const [taken = '9999', id = ''] = String(req.query.before ?? '').split('_').filter(Boolean);
-    const images = db.prepare('SELECT id, name, bytes, w, h, taken FROM images WHERE (taken, id) < (?, ?) ORDER BY taken DESC, id DESC LIMIT ?').all(taken, id, PAGE);
-    const { total } = db.prepare('SELECT count(*) AS total FROM images').get();
-    res.json({ images, total, maxBytes, more: images.length === PAGE });
+    const { sort = 'taken', order = 'desc', album, cursor } = req.query;
+    if (!Object.hasOwn(SORTS, sort) || !['asc', 'desc'].includes(order)) throw httpError(400, 'Unknown sort order.');
+    const key = SORTS[sort];
+    const from = album ? 'images i JOIN album_images a ON a.image_id = i.id AND a.album_id = ?' : 'images i';
+    const inAlbum = album ? [String(album)] : [];
+    const after = cursor ? readCursor(String(cursor)) : [];
+    const images = db.prepare(`
+      SELECT i.id, i.name, i.bytes, i.w, i.h, i.taken, i.added FROM ${from}
+      ${cursor ? `WHERE (${key}, i.id) ${order === 'asc' ? '>' : '<'} (?, ?)` : ''}
+      ORDER BY ${key} ${order}, i.id ${order} LIMIT ${PAGE}`).all(...inAlbum, ...after);
+    const { total } = db.prepare(`SELECT count(*) AS total FROM ${from}`).get(...inAlbum);
+    const last = images.length === PAGE && images.at(-1);
+    const next = last ? Buffer.from(JSON.stringify([last[sort === 'size' ? 'bytes' : sort], last.id])).toString('base64url') : null;
+    res.json({ images, total, maxBytes, next });
+  });
+
+  const json = express.json({ limit: '1mb' });
+  const addToAlbum = (album, ids) => {
+    const add = db.prepare('INSERT OR IGNORE INTO album_images SELECT ?, id, ? FROM images WHERE id = ?');
+    const now = new Date().toISOString();
+    db.exec('BEGIN');
+    try {
+      for (const id of ids) add.run(album, now, id);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
+
+  api.param('album', (req, res, next, id) => {
+    req.album = db.prepare('SELECT * FROM albums WHERE id = ?').get(id);
+    next(req.album ? undefined : httpError(404, 'That album no longer exists.'));
+  });
+  api.get('/albums', (req, res) => {
+    res.json(db.prepare(`
+      SELECT b.id, b.name, count(a.image_id) AS count, coalesce(max(a.added), b.created) AS changed,
+        (SELECT image_id FROM album_images WHERE album_id = b.id ORDER BY added DESC, rowid DESC LIMIT 1) AS cover
+      FROM albums b LEFT JOIN album_images a ON a.album_id = b.id GROUP BY b.id`).all());
+  });
+  api.post('/albums', json, (req, res) => {
+    const name = albumName(req.body);
+    const ids = imageIds(req.body);
+    const id = randomUUID();
+    db.prepare('INSERT INTO albums VALUES (?, ?, ?)').run(id, name, new Date().toISOString());
+    addToAlbum(id, ids);
+    res.status(201).json({ id, name });
+  });
+  api.patch('/albums/:album', json, (req, res) => {
+    db.prepare('UPDATE albums SET name = ? WHERE id = ?').run(albumName(req.body), req.album.id);
+    res.status(204).end();
+  });
+  api.delete('/albums/:album', (req, res) => {
+    db.prepare('DELETE FROM albums WHERE id = ?').run(req.album.id);
+    res.status(204).end();
+  });
+  api.post('/albums/:album/images', json, (req, res) => {
+    addToAlbum(req.album.id, imageIds(req.body));
+    res.status(204).end();
+  });
+  api.delete('/albums/:album/images', json, (req, res) => {
+    const remove = db.prepare('DELETE FROM album_images WHERE album_id = ? AND image_id = ?');
+    for (const id of imageIds(req.body)) remove.run(req.album.id, id);
+    res.status(204).end();
   });
 
   api.post('/images', async (req, res) => {
     const tooBig = () => httpError(413, `Larger than the ${maxBytes / 1024 / 1024} MB limit.`);
     if (Number(req.get('content-length')) > maxBytes) throw tooBig();
+    const album = req.get('x-album');
+    if (album && !db.prepare('SELECT 1 FROM albums WHERE id = ?').get(album)) throw httpError(404, 'That album no longer exists.');
 
     const id = randomUUID();
     const temp = join(dataDir, 'tmp', id);
@@ -178,7 +261,11 @@ export function createApp({ dataDir, maxBytes }) {
       }, createWriteStream(temp, { flags: 'wx', mode: 0o600 }));
 
       const sha = hash.digest('hex');
-      if (db.prepare('SELECT 1 FROM images WHERE sha = ?').get(sha)) return res.json({ duplicate: true });
+      const existing = db.prepare('SELECT id FROM images WHERE sha = ?').get(sha);
+      if (existing) {
+        if (album) addToAlbum(album, [existing.id]);
+        return res.json({ id: existing.id, duplicate: true });
+      }
       ext = sniff(await readHead(temp));
       if (!ext) throw httpError(415, 'Not a supported image type.');
 
@@ -200,14 +287,16 @@ export function createApp({ dataDir, maxBytes }) {
       taken ??= LOCAL_TIME.test(claimed) ? claimed : new Date().toISOString().slice(0, 19);
 
       await rename(temp, file('originals', id, ext));
-      db.prepare('INSERT INTO images VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, sha, cleanName(req.get('x-filename')), ext, bytes, thumb.width, thumb.height, taken);
-      res.status(201).json({ id });
+      db.prepare('INSERT INTO images (id, sha, name, ext, bytes, w, h, taken, added) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, sha, cleanName(req.get('x-filename')), ext, bytes, thumb.width, thumb.height, taken, new Date().toISOString());
     } catch (error) {
       if (ext) await removeFiles({ id, ext });
       throw error;
     } finally {
       await rm(temp, { force: true });
     }
+    if (album) addToAlbum(album, [id]);
+    res.status(201).json({ id });
   });
 
   api.param('id', (req, res, next, id) => {

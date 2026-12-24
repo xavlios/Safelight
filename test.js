@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import sharp from 'sharp';
 import { createApp } from './server.js';
-import { setOwner } from './store.js';
+import { openStore, setOwner } from './store.js';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'safelight-'));
 const { app, db } = createApp({ dataDir, maxBytes: 1024 * 1024 });
@@ -32,7 +33,7 @@ test('weak PINs are refused and the PIN is stored hashed', () => {
 });
 
 test('nothing is reachable without a login', async () => {
-  for (const [method, path] of [['GET', '/images'], ['POST', '/images'], ['GET', '/images/x/thumb'], ['GET', '/images/x/original'], ['DELETE', '/images/x'], ['POST', '/logout']]) {
+  for (const [method, path] of [['GET', '/images'], ['POST', '/images'], ['GET', '/images/x/thumb'], ['GET', '/images/x/original'], ['DELETE', '/images/x'], ['GET', '/albums'], ['POST', '/albums'], ['DELETE', '/albums/x'], ['POST', '/logout']]) {
     assert.equal((await call(`/api${path}`, { method })).status, 401, `${method} ${path}`);
   }
 });
@@ -63,7 +64,7 @@ test('cross-site writes are blocked', async () => {
 test('upload, view, download, delete', async () => {
   const body = await picture().withExif({ IFD0: { DateTime: '2024:05:06 07:08:09' } }).jpeg().toBuffer();
   assert.equal((await upload(body, { 'x-filename': encodeURIComponent('../é "a".jpg') })).status, 201);
-  assert.deepEqual(await (await upload(body)).json(), { duplicate: true });
+  assert.equal((await (await upload(body)).json()).duplicate, true);
   const { images: [image], total } = await list();
   assert.equal(total, 1);
   assert.equal(image.taken, '2024-05-06T07:08:09');
@@ -92,19 +93,77 @@ test('bad uploads are refused and leave nothing behind', async () => {
   assert.deepEqual(filesOnDisk(), []);
 });
 
-test('paging returns every image once, even with identical dates', async () => {
-  const add = db.prepare("INSERT INTO images VALUES (?, ?, 'n', 'jpg', 1, 1, 1, '2020-01-01T00:00:00')");
-  for (let i = 0; i < 250; i++) add.run(`id-${i}`, `sha-${i}`);
-  const seen = new Set();
-  let before = '', more = true;
-  while (more) {
-    const page = await (await call(`/api/images?before=${before}`)).json();
-    page.images.forEach(({ id }) => seen.add(id));
-    before = `${page.images.at(-1).taken}_${page.images.at(-1).id}`;
-    more = page.more;
+test('every sort order pages through every image once, in order', async () => {
+  const add = db.prepare("INSERT INTO images (id, sha, name, ext, bytes, w, h, taken, added) VALUES (?, ?, ?, 'jpg', ?, 1, 1, ?, ?)");
+  // Few distinct values, so pages break in the middle of ties; mixed case checks that names ignore it.
+  for (let i = 0; i < 250; i++) add.run(`id-${i}`, `sha-${i}`, `${i % 2 ? 'Pic' : 'pic'} ${i % 7}`, i % 3, `202${i % 2}-01-01T00:00:00`, `202${i % 5}-01-01T00:00:00.000Z`);
+  for (const [sort, value] of [['taken', (i) => i.taken], ['added', (i) => i.added], ['name', (i) => i.name.toLowerCase()], ['size', (i) => i.bytes]]) {
+    for (const order of ['asc', 'desc']) {
+      const all = [];
+      let cursor = '';
+      do {
+        const page = await (await call(`/api/images?sort=${sort}&order=${order}&cursor=${cursor}`)).json();
+        all.push(...page.images);
+        cursor = page.next;
+      } while (cursor);
+      assert.equal(new Set(all.map((i) => i.id)).size, 250, `${sort} ${order}`);
+      assert.equal(all.length, 250);
+      for (let i = 1; i < all.length; i++) assert.ok(order === 'asc' ? value(all[i - 1]) <= value(all[i]) : value(all[i - 1]) >= value(all[i]), `${sort} ${order}`);
+    }
   }
-  assert.equal(seen.size, 250);
+  for (const bad of ['sort=id;DROP', 'sort=toString', 'order=up', 'cursor=junk', 'cursor=W10']) assert.equal((await call(`/api/images?${bad}`)).status, 400, bad);
   db.exec('DELETE FROM images');
+});
+
+test('albums: create, fill, upload into, remove from, rename, delete', async () => {
+  const send = (method, path, body) => call(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const albums = async () => (await call('/api/albums')).json();
+  const inAlbum = async (id) => (await (await call(`/api/images?album=${id}`)).json()).images.map((i) => i.id).sort();
+  const [red, blue, green] = await Promise.all(['red', 'blue', 'green'].map((color) => picture({ color }).png().toBuffer()));
+  const a = (await (await upload(red)).json()).id;
+  const b = (await (await upload(blue)).json()).id;
+
+  for (const name of ['', '   ', 'x'.repeat(101), 5]) assert.equal((await send('POST', '/api/albums', { name })).status, 400);
+  assert.equal((await send('POST', '/api/albums', { name: 'x', ids: 'nope' })).status, 400);
+  const { id } = await (await send('POST', '/api/albums', { name: ' Trip ', ids: [a, 'missing'] })).json();
+  assert.deepEqual((({ name, count, cover }) => ({ name, count, cover }))((await albums())[0]), { name: 'Trip', count: 1, cover: a });
+
+  await send('POST', `/api/albums/${id}/images`, { ids: [a, b] });
+  assert.deepEqual(await inAlbum(id), [a, b].sort(), 'adding twice keeps one copy');
+  await send('DELETE', `/api/albums/${id}/images`, { ids: [a] });
+  assert.deepEqual(await inAlbum(id), [b]);
+  assert.equal((await list()).total, 2, 'removing from an album keeps the image');
+
+  await upload(red, { 'x-album': id });
+  const c = (await (await upload(green, { 'x-album': id })).json()).id;
+  assert.deepEqual(await inAlbum(id), [a, b, c].sort(), 'an image already in the library still joins the album');
+  assert.equal((await upload(green, { 'x-album': 'missing' })).status, 404);
+
+  await call(`/api/images/${c}`, { method: 'DELETE' });
+  assert.equal((await albums())[0].count, 2, 'deleting an image takes it out of its albums');
+  assert.equal((await send('PATCH', `/api/albums/${id}`, { name: 'Holiday' })).status, 204);
+  assert.equal((await albums())[0].name, 'Holiday');
+  assert.equal((await call(`/api/albums/${id}`, { method: 'DELETE' })).status, 204);
+  assert.equal((await call(`/api/albums/${id}`, { method: 'DELETE' })).status, 404);
+  assert.equal((await list()).total, 2, 'deleting an album keeps its images');
+  for (const image of [a, b]) await call(`/api/images/${image}`, { method: 'DELETE' });
+});
+
+test('a library from the first beta is upgraded without losing anything', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'safelight-old-'));
+  mkdirSync(join(dir, 'originals'));
+  const old = new DatabaseSync(join(dir, 'safelight.db'));
+  old.exec(`CREATE TABLE images (id TEXT PRIMARY KEY, sha TEXT NOT NULL UNIQUE, name TEXT NOT NULL, ext TEXT NOT NULL,
+    bytes INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, taken TEXT NOT NULL);
+    INSERT INTO images VALUES ('one', 's1', 'n', 'jpg', 1, 1, 1, '2020-01-01T00:00:00'), ('two', 's2', 'n', 'jpg', 1, 1, 1, '2021-01-01T00:00:00');`);
+  old.close();
+  writeFileSync(join(dir, 'originals', 'one.jpg'), '');
+  utimesSync(join(dir, 'originals', 'one.jpg'), new Date('2026-12-24T10:00:00Z'), new Date('2026-12-24T10:00:00Z'));
+  openStore(dir).close();
+  const upgraded = openStore(dir); // opening twice must not upgrade twice
+  assert.deepEqual(upgraded.prepare('SELECT added FROM images ORDER BY id').all().map((r) => r.added), ['2026-12-24T10:00:00.000Z', '2021-01-01T00:00:00.000Z']);
+  upgraded.close();
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('logout ends the session on the server', async () => {
