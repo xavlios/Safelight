@@ -147,7 +147,7 @@ select { background: var(--sheet); color: var(--ink); border: 1px solid var(--ed
   #select, #album-new { order: 1; }
   #toolbar label { order: 2; font-size: 0; gap: 0; flex: 1 1 35%; }
   #toolbar #sort-label { flex-basis: 50%; }
-  #album-rename, #album-delete { order: 3; flex: 1; }
+  #album-upload, #album-rename, #album-delete { order: 3; flex: 1 1 auto; padding: 0 .6rem; }
   #toolbar select { font-size: 1rem; width: 100%; min-width: 0; }
   #content[data-group=day] { --row: 170px; }
   #content[data-group=year] { --row: 74px; }

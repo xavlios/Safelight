@@ -173,17 +173,18 @@ export function createApp({ dataDir, maxBytes }) {
   });
 
   api.get('/images', (req, res) => {
-    const { sort = 'taken', order = 'desc', album, cursor } = req.query;
+    const { sort = 'taken', order = 'desc', album, exclude, cursor } = req.query;
     if (!Object.hasOwn(SORTS, sort) || !['asc', 'desc'].includes(order)) throw httpError(400, 'Unknown sort order.');
     const key = SORTS[sort];
-    const from = album ? 'images i JOIN album_images a ON a.image_id = i.id AND a.album_id = ?' : 'images i';
-    const inAlbum = album ? [String(album)] : [];
+    // Either the images in one album, or every image that isn't in it yet.
+    const scope = album || exclude ? `i.id ${album ? '' : 'NOT '}IN (SELECT image_id FROM album_images WHERE album_id = ?)` : 'true';
+    const inScope = album || exclude ? [String(album || exclude)] : [];
     const after = cursor ? readCursor(String(cursor)) : [];
     const images = db.prepare(`
-      SELECT i.id, i.name, i.bytes, i.w, i.h, i.taken, i.added FROM ${from}
-      ${cursor ? `WHERE (${key}, i.id) ${order === 'asc' ? '>' : '<'} (?, ?)` : ''}
-      ORDER BY ${key} ${order}, i.id ${order} LIMIT ${PAGE}`).all(...inAlbum, ...after);
-    const { total } = db.prepare(`SELECT count(*) AS total FROM ${from}`).get(...inAlbum);
+      SELECT i.id, i.name, i.bytes, i.w, i.h, i.taken, i.added FROM images i WHERE ${scope}
+      ${cursor ? `AND (${key}, i.id) ${order === 'asc' ? '>' : '<'} (?, ?)` : ''}
+      ORDER BY ${key} ${order}, i.id ${order} LIMIT ${PAGE}`).all(...inScope, ...after);
+    const { total } = db.prepare(`SELECT count(*) AS total FROM images i WHERE ${scope}`).get(...inScope);
     const last = images.length === PAGE && images.at(-1);
     const next = last ? Buffer.from(JSON.stringify([last[sort === 'size' ? 'bytes' : sort], last.id])).toString('base64url') : null;
     res.json({ images, total, maxBytes, next });

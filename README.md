@@ -66,9 +66,10 @@ Tailscale inside an unprivileged Proxmox container needs `/dev/net/tun` passed t
 
 ## Albums and sorting
 
-- **Make an album:** Albums, New album. Or select images in Photos and choose Add to album.
+- **Make an album:** Albums, New album, then tick the images you want from the ones already in Safelight.
+- **Add more later:** open the album and press Add from Photos. It only shows images that aren't in the album yet. You can also select images in Photos and choose Add to album.
 - **Select images:** press Select, or touch and hold an image on a phone. On a computer, Ctrl-click also starts selecting and Shift-click picks everything in between. Select group picks a whole day, month or year.
-- **Add straight to an album:** open it, then add images as usual.
+- **Upload straight into an album:** open it and press Upload new.
 - An image can be in several albums and is stored once. Removing it from an album, or deleting the album, keeps the image. Deleting the image removes it everywhere.
 - **Sort** by date taken, date added, name or file size, and group dates by day, month or year. Each device remembers its own choice.
 

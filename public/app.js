@@ -6,7 +6,7 @@ let maxBytes = Infinity;
 let next = null; // where the following page starts, or null at the end
 let loading = false;
 let current = -1;
-let view = { type: 'photos' }; // or { type: 'albums' }, or { type: 'album', id, name }
+let view = { type: 'photos' }; // or 'albums', or 'album' and 'pick' (choosing images for it) with an id and name
 let visit = 0; // goes up whenever the list restarts, so late answers for an old view are dropped
 
 class ApiError extends Error {}
@@ -125,19 +125,23 @@ const currentSort = () => choice('sort', Object.keys(sorts()), Object.keys(sorts
 const currentGroup = () => (/^(taken|added)/.test(currentSort()) ? choice('group', ['day', 'month', 'year', 'none'], 'month') : 'none');
 
 async function openView() {
-  const [, page, id] = location.hash.split('/');
-  view = { type: page === 'album' && id ? 'album' : page === 'albums' ? 'albums' : 'photos', id };
+  const [, page, id, action] = location.hash.split('/');
+  const type = page === 'album' && id ? (action === 'add' ? 'pick' : 'album') : page === 'albums' ? 'albums' : 'photos';
+  view = { type, id, fromAlbum: view.type === 'album' && view.id === id };
   stopSelecting();
+  if (type === 'pick') startSelecting();
   await refresh();
 }
 
 function drawToolbar() {
   const { type, name } = view;
   for (const link of document.querySelectorAll('nav a')) link.setAttribute('aria-current', link.hash === (type === 'photos' ? '#/' : '#/albums') ? 'page' : 'false');
-  $('heading').textContent = { photos: 'Photos', albums: 'Albums', album: name }[type];
+  $('heading').textContent = { photos: 'Photos', albums: 'Albums', album: name, pick: `Add to ${name}` }[type];
   $('album-new').hidden = type !== 'albums';
-  $('album-rename').hidden = $('album-delete').hidden = type !== 'album';
-  $('select').hidden = type === 'albums' || !total;
+  $('album-upload').hidden = $('album-rename').hidden = $('album-delete').hidden = type !== 'album';
+  $('add').hidden = type === 'pick';
+  $('add').textContent = type === 'album' ? 'Add from Photos' : 'Add images';
+  $('select').hidden = type === 'albums' || type === 'pick' || !total;
   $('sort').replaceChildren(...Object.entries(sorts()).map(([value, label]) => new Option(label, value)));
   $('sort').value = currentSort();
   $('group').value = currentGroup();
@@ -150,8 +154,9 @@ function updateCount() {
   $('empty').hidden = total > 0;
   $('empty').textContent = {
     photos: 'No images yet. Add some from this device, drop them on the page, or paste a screenshot.',
-    albums: 'No albums yet. Make one here, or select some images in Photos and choose Add to album.',
-    album: 'This album is empty. Add new images here, or select some in Photos and choose Add to album.',
+    albums: 'No albums yet. Make one, then choose which of your images go in it.',
+    album: 'This album is empty. Choose Add from Photos to fill it with images you already have.',
+    pick: 'Nothing left to add. Every image in Photos is already in this album.',
   }[view.type];
 }
 
@@ -182,8 +187,9 @@ async function load(fresh = false) {
     const [sort, order] = currentSort().split('-');
     const query = new URLSearchParams({ sort, order });
     if (view.type === 'album') query.set('album', view.id);
+    if (view.type === 'pick') query.set('exclude', view.id);
     if (!fresh) query.set('cursor', next);
-    const [page, albums] = await Promise.all([api(`/images?${query}`), fresh && view.type === 'album' ? api('/albums') : null]);
+    const [page, albums] = await Promise.all([api(`/images?${query}`), fresh && view.id ? api('/albums') : null]);
     if (mine !== visit) return;
     if (albums) {
       const album = albums.find(({ id }) => id === view.id);
@@ -244,7 +250,7 @@ function tile(image) {
     else openViewer(images.indexOf(image));
   });
   image.tile = button;
-  if (selection) button.setAttribute('aria-pressed', 'false');
+  if (selection) button.setAttribute('aria-pressed', selection.has(image.id));
   return button;
 }
 
@@ -278,7 +284,7 @@ function drawImages(batch) {
 
 // --- Selecting ---
 
-let selection = null; // a Set of images while selecting
+let selection = null; // a Set of image ids while selecting, so it survives a change of sort
 let anchor = null;
 
 function drawSelection() {
@@ -288,6 +294,7 @@ function drawSelection() {
   if (!selection) return;
   $('selected').textContent = selection.size ? `${selection.size.toLocaleString()} selected` : 'Tap images to select them';
   $('selection-remove').hidden = view.type !== 'album';
+  $('selection-delete').hidden = view.type === 'pick';
   for (const id of ['selection-add', 'selection-remove', 'selection-delete']) $(id).disabled = !selection.size;
 }
 
@@ -306,12 +313,12 @@ function stopSelecting() {
 }
 
 function mark(image, on) {
-  selection[on ? 'add' : 'delete'](image);
+  selection[on ? 'add' : 'delete'](image.id);
   image.tile.setAttribute('aria-pressed', on);
 }
 
 function toggle(image, range) {
-  const on = !selection.has(image);
+  const on = !selection.has(image.id);
   if (range && images.includes(anchor)) {
     const [from, to] = [images.indexOf(anchor), images.indexOf(image)].sort((a, b) => a - b);
     for (const each of images.slice(from, to + 1)) mark(each, true);
@@ -335,15 +342,23 @@ async function selectGroup(section) {
   }
   if (!selection || !section.isConnected) return;
   const group = images.filter((image) => section.contains(image.tile));
-  const on = group.some((image) => !selection.has(image));
+  const on = group.some((image) => !selection.has(image.id));
   for (const image of group) mark(image, on);
   drawSelection();
 }
 
 $('select').addEventListener('click', () => (selection ? stopSelecting() : startSelecting()));
-$('selection-cancel').addEventListener('click', stopSelecting);
+function cancelSelecting() {
+  if (view.type === 'pick') leavePicking();
+  else stopSelecting();
+}
+function leavePicking() {
+  if (view.fromAlbum) history.back();
+  else location.replace(`#/album/${view.id}`);
+}
+$('selection-cancel').addEventListener('click', cancelSelecting);
 addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && selection && !document.querySelector('dialog[open]')) stopSelecting();
+  if (event.key === 'Escape' && selection && !document.querySelector('dialog[open]')) cancelSelecting();
 });
 
 // Touch and hold starts selecting, as in a phone's own photo app.
@@ -369,12 +384,20 @@ $('content').addEventListener('click', (event) => {
   event.preventDefault();
 }, true);
 
-const selectedIds = () => [...selection].map(({ id }) => id);
-
-$('selection-add').addEventListener('click', () => openPicker(selectedIds()));
+$('selection-add').addEventListener('click', async () => {
+  if (view.type !== 'pick') return openPicker([...selection]);
+  $('selection-add').disabled = true;
+  try {
+    await sendJson('POST', `/albums/${view.id}/images`, { ids: [...selection] });
+    leavePicking();
+  } catch (error) {
+    report(error);
+    drawSelection();
+  }
+});
 $('selection-remove').addEventListener('click', async () => {
   try {
-    await sendJson('DELETE', `/albums/${view.id}/images`, { ids: selectedIds() });
+    await sendJson('DELETE', `/albums/${view.id}/images`, { ids: [...selection] });
     stopSelecting();
     await refresh();
   } catch (error) {
@@ -382,7 +405,7 @@ $('selection-remove').addEventListener('click', async () => {
   }
 });
 $('selection-delete').addEventListener('click', async () => {
-  const ids = selectedIds();
+  const ids = [...selection];
   if (!confirm(`Delete ${plural(ids.length, 'image')} from your server? This can't be undone.`)) return;
   $('selection-delete').disabled = true;
   let problem;
@@ -474,7 +497,7 @@ $('namer-form').addEventListener('submit', async (event) => {
 
 $('album-new').addEventListener('click', () => askName('New album', 'Create', '', async (name) => {
   const { id } = await sendJson('POST', '/albums', { name });
-  location.hash = `#/album/${id}`;
+  location.hash = `#/album/${id}/add`;
 }));
 $('album-rename').addEventListener('click', () => askName('Rename album', 'Rename', view.name, async (name) => {
   await sendJson('PATCH', `/albums/${view.id}`, { name });
@@ -627,7 +650,7 @@ async function addFiles(files) {
   const picked = [...files];
   if (!picked.length || $('gallery').hidden) return;
   // Images go to the album that's open now, even if you leave it while they upload.
-  const album = view.type === 'album' ? view.id : null;
+  const album = view.id ?? null;
   queue.push(...picked.map((file) => ({ file, album })));
   if (!uploading) {
     batch = { done: 0, added: 0, duplicates: 0, failed: 0, size: 0 };
@@ -674,7 +697,11 @@ async function addFiles(files) {
   }
 }
 
-$('add').addEventListener('click', () => $('files').click());
+$('add').addEventListener('click', () => {
+  if (view.type === 'album') location.hash = `#/album/${view.id}/add`;
+  else $('files').click();
+});
+$('album-upload').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', (event) => {
   addFiles(event.target.files);
   event.target.value = '';

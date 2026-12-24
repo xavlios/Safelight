@@ -133,6 +133,8 @@ test('albums: create, fill, upload into, remove from, rename, delete', async () 
   await send('DELETE', `/api/albums/${id}/images`, { ids: [a] });
   assert.deepEqual(await inAlbum(id), [b]);
   assert.equal((await list()).total, 2, 'removing from an album keeps the image');
+  const choosable = await (await call(`/api/images?exclude=${id}`)).json();
+  assert.deepEqual([choosable.total, choosable.images.map((i) => i.id)], [1, [a]], 'choosing offers only images not in the album yet');
 
   await upload(red, { 'x-album': id });
   const c = (await (await upload(green, { 'x-album': id })).json()).id;
